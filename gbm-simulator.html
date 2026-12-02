@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stock Price Scenario Simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=Instrument+Sans:wght@400;600&display=swap">
+<style>
+:root{--bg:#eef3f6;--panel:#fbfdfe;--ink:#12303b;--mute:#5b7480;--line:#cfdce3;--acc:#0e7c86;--band1:rgba(14,124,134,.16);--band2:rgba(14,124,134,.30);--path:rgba(18,48,59,.16);--neg:#b3412e;
+--serif:"Newsreader",Georgia,serif;--sans:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1b21;--panel:#16262e;--ink:#e3eef2;--mute:#8ba5b0;--line:#27404b;--acc:#4fc3cc;--band1:rgba(79,195,204,.16);--band2:rgba(79,195,204,.30);--path:rgba(227,238,242,.16);--neg:#e8836f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1b21;--panel:#16262e;--ink:#e3eef2;--mute:#8ba5b0;--line:#27404b;--acc:#4fc3cc;--band1:rgba(79,195,204,.16);--band2:rgba(79,195,204,.30);--path:rgba(227,238,242,.16);--neg:#e8836f;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 16px 40px}
+h1{font:700 clamp(28px,4vw,44px)/1.1 var(--serif);margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 20px;max-width:64ch}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:16px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;font-weight:600;font-size:14px}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=number],textarea{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit}
+textarea{height:64px;resize:vertical;font-size:13px}
+button{font:600 14px var(--sans);border-radius:6px;border:1px solid var(--acc);padding:8px 12px;cursor:pointer;background:var(--acc);color:var(--bg)}
+button.alt{background:transparent;color:var(--acc)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.presets button{flex:1}
+h2{font:700 18px var(--serif);margin:0 0 8px}
+canvas{width:100%;display:block}
+#fan{height:380px}#hist{height:210px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute);font-size:13px;margin-top:6px}
+.legend i{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}.kpi small{color:var(--mute);display:block}.kpi b{font:700 26px/1.2 var(--serif);font-variant-numeric:tabular-nums}.kpi.neg b{color:var(--neg)}
+.stack{display:grid;gap:16px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mute);font-weight:600;font-size:13px}
+.err{margin:10px 0 0;color:var(--mute);font-size:13px}
+.msg{font-size:13px;color:var(--mute);margin:6px 0 0;min-height:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Stock price scenario simulator</h1>
+<p class="sub">Simulate thousands of future price paths under geometric Brownian motion, dS = μS dt + σS dW. Adjust drift and volatility, or calibrate both from a price history.</p>
+<div class="kpis" id="kpis"></div>
+<div class="grid">
+<div class="panel">
+<div class="row presets" style="margin-bottom:14px">
+<button class="alt" data-p="0.07,0.15">Calm</button>
+<button class="alt" data-p="0.09,0.25">Typical</button>
+<button class="alt" data-p="0.12,0.55">Volatile</button>
+</div>
+<div class="ctl"><label for="mu">Drift μ (per year) <output id="muo"></output></label><input id="mu" type="range" min="-0.2" max="0.4" step="0.005" value="0.09"></div>
+<div class="ctl"><label for="sig">Volatility σ (per year) <output id="sigo"></output></label><input id="sig" type="range" min="0.05" max="1" step="0.01" value="0.25"></div>
+<div class="ctl"><label for="T">Horizon (years) <output id="To"></output></label><input id="T" type="range" min="0.25" max="5" step="0.25" value="1"></div>
+<div class="ctl"><label for="n">Number of paths <output id="no"></output></label><input id="n" type="range" min="200" max="10000" step="200" value="3000"></div>
+<div class="row" style="margin-bottom:14px">
+<div style="flex:1"><label for="s0" style="font-weight:600;font-size:14px">Start price</label><input id="s0" type="number" value="100" min="0.01" step="any"></div>
+<div style="flex:1"><label for="seed" style="font-weight:600;font-size:14px">Seed</label><input id="seed" type="number" value="42" step="1"></div>
+</div>
+<div class="ctl"><label style="font-weight:400"><span><input id="anti" type="checkbox" checked> Antithetic sampling (lower noise)</span></label></div>
+<div class="row"><button id="go">Run new scenarios</button></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>Calibrate from history</h2>
+<textarea id="hist-in" placeholder="Paste daily closing prices, separated by commas, spaces or new lines" aria-label="Daily closing prices"></textarea>
+<div class="row" style="margin-top:8px"><button class="alt" id="cal">Estimate μ and σ</button></div>
+<p class="msg" id="calmsg"></p>
+</div>
+<div class="stack">
+<div class="panel">
+<h2>Simulated price paths</h2>
+<canvas id="fan" role="img" aria-label="Fan chart of simulated price paths with percentile bands"></canvas>
+<div class="legend"><span><i style="background:var(--band1)"></i>5th–95th percentile</span><span><i style="background:var(--band2)"></i>25th–75th percentile</span><span><i style="background:var(--acc)"></i>Median</span><span><i style="background:var(--path)"></i>Sample paths</span></div>
+</div>
+<div class="panel">
+<h2>Distribution of final price</h2>
+<canvas id="hist" role="img" aria-label="Histogram of final prices with theoretical lognormal curve"></canvas>
+<div class="legend"><span><i style="background:var(--band2)"></i>Simulated</span><span><i style="background:var(--neg)"></i>Theoretical lognormal</span></div>
+</div>
+<div class="panel">
+<h2>Simulation versus theory</h2>
+<div class="tablewrap"><table id="tbl"></table></div>
+<p class="err" id="errline"></p>
+</div>
+</div>
+</div>
+</div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var S=null;
+function rng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function normal(r){var u=0,v=0;while(!u)u=r();v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function erf(x){var s=x<0?-1:1;x=Math.abs(x);var t=1/(1+0.3275911*x);var y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return s*y}
+function Phi(x){return 0.5*(1+erf(x/Math.SQRT2))}
+function P(){return{mu:+$('mu').value,sig:+$('sig').value,T:+$('T').value,n:+$('n').value,s0:Math.max(0.01,+$('s0').value||100),seed:+$('seed').value||1,anti:$('anti').checked}}
+function labels(p){$('muo').textContent=(p.mu*100).toFixed(1)+'%';$('sigo').textContent=(p.sig*100).toFixed(0)+'%';$('To').textContent=p.T;$('no').textContent=p.n.toLocaleString()}
+function simulate(p){
+var steps=Math.min(260,Math.max(20,Math.round(p.T*252))),dt=p.T/steps,n=p.n;
+var drift=(p.mu-0.5*p.sig*p.sig)*dt,vol=p.sig*Math.sqrt(dt),r=rng(p.seed);
+var X=new Float32Array(n*(steps+1));
+for(var i=0;i<n;i++){
+var anti=p.anti&&i%2===1,base=anti?(i-1)*(steps+1):i*(steps+1),o=i*(steps+1);
+var lp=Math.log(p.s0);X[o]=p.s0;
+for(var k=1;k<=steps;k++){
+var z;
+if(anti){z=-(Math.log(X[base+k])-Math.log(X[base+k-1])-drift)/vol}else{z=normal(r)}
+lp+=drift+vol*z;X[o+k]=Math.exp(lp);
+if(anti){/* mirror shock of previous path */}
+}
+}
+/* antithetic: recompute using stored previous path shocks (log-return based) */
+var q=[.005,.05,.25,.5,.75,.95,.995],Q=q.map(function(){return new Float32Array(steps+1)});
+var col=new Float32Array(n);
+for(var k=0;k<=steps;k++){
+for(var i=0;i<n;i++)col[i]=X[i*(steps+1)+k];
+col.sort();
+for(var j=0;j<q.length;j++)Q[j][k]=col[Math.min(n-1,Math.floor(q[j]*n))];
+}
+S={p:p,steps:steps,n:n,X:X,Q:Q,fin:Float32Array.from(col)};
+}
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
+function setup(c){var d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;var g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);return{g:g,w:w,h:h}}
+function nice(v){return v>=100?Math.round(v):v>=10?v.toFixed(0):v.toFixed(1)}
+function drawFan(){
+if(!S)return;var c=setup($('fan')),g=c.g,w=c.w,h=c.h,m={l:48,r:10,t:10,b:26};
+var Q=S.Q,st=S.steps,T=S.p.T,lo=Infinity,hi=-Infinity;
+for(var k=0;k<=st;k++){lo=Math.min(lo,Q[0][k]);hi=Math.max(hi,Q[6][k])}
+lo=Math.max(0,lo*0.95);hi*=1.03;
+var X=function(k){return m.l+(w-m.l-m.r)*k/st},Y=function(v){return m.t+(h-m.t-m.b)*(1-(v-lo)/(hi-lo))};
+g.font='12px '+css('--sans');g.fillStyle=css('--mute');g.strokeStyle=css('--line');g.lineWidth=1;
+for(var i=0;i<=4;i++){var v=lo+(hi-lo)*i/4,y=Y(v);g.beginPath();g.moveTo(m.l,y);g.lineTo(w-m.r,y);g.stroke();g.textAlign='right';g.fillText(nice(v),m.l-6,y+4)}
+g.textAlign='center';var ny=Math.min(5,Math.ceil(T*2));
+for(var i=0;i<=ny;i++){var t=T*i/ny;g.fillText(t.toFixed(T<2?2:1)+' y',X(st*i/ny),h-8)}
+function band(a,b,col){g.fillStyle=col;g.beginPath();for(var k=0;k<=st;k++)g.lineTo(X(k),Y(Q[b][k]));for(var k=st;k>=0;k--)g.lineTo(X(k),Y(Q[a][k]));g.closePath();g.fill()}
+band(1,5,css('--band1'));band(2,4,css('--band2'));
+g.strokeStyle=css('--path');g.lineWidth=1;
+var show=Math.min(40,S.n);for(var i=0;i<show;i++){g.beginPath();for(var k=0;k<=st;k++){var v=S.X[i*(st+1)+k];k?g.lineTo(X(k),Y(Math.min(Math.max(v,lo),hi))):g.moveTo(X(k),Y(v))}g.stroke()}
+g.strokeStyle=css('--acc');g.lineWidth=2.5;g.beginPath();for(var k=0;k<=st;k++)k?g.lineTo(X(k),Y(Q[3][k])):g.moveTo(X(k),Y(Q[3][k]));g.stroke();
+g.setLineDash([4,4]);g.strokeStyle=css('--mute');g.lineWidth=1;g.beginPath();g.moveTo(m.l,Y(S.p.s0));g.lineTo(w-m.r,Y(S.p.s0));g.stroke();g.setLineDash([]);
+}
+function drawHist(){
+if(!S)return;var c=setup($('hist')),g=c.g,w=c.w,h=c.h,m={l:10,r:10,t:10,b:26},p=S.p;
+var f=S.fin,n=S.n,lo=f[Math.floor(.005*n)],hi=f[Math.min(n-1,Math.floor(.995*n))],B=40,bw=(hi-lo)/B,cnt=new Array(B).fill(0);
+for(var i=0;i<n;i++){var b=Math.floor((f[i]-lo)/bw);if(b>=0&&b<B)cnt[b]++}
+var dens=cnt.map(function(x){return x/(n*bw)});
+var m1=(p.mu-0.5*p.sig*p.sig)*p.T,s1=p.sig*Math.sqrt(p.T);
+var pdf=function(s){return Math.exp(-Math.pow(Math.log(s/p.s0)-m1,2)/(2*s1*s1))/(s*s1*Math.sqrt(2*Math.PI))};
+var mx=0;for(var i=0;i<B;i++)mx=Math.max(mx,dens[i]);
+for(var i=0;i<=100;i++)mx=Math.max(mx,pdf(lo+(hi-lo)*i/100));mx*=1.08;
+var X=function(v){return m.l+(w-m.l-m.r)*(v-lo)/(hi-lo)},Y=function(d){return m.t+(h-m.t-m.b)*(1-d/mx)};
+g.fillStyle=css('--band2');for(var i=0;i<B;i++){var x0=X(lo+i*bw),x1=X(lo+(i+1)*bw);g.fillRect(x0+.5,Y(dens[i]),x1-x0-1,Y(0)-Y(dens[i]))}
+g.strokeStyle=css('--neg');g.lineWidth=2;g.beginPath();for(var i=0;i<=100;i++){var s=lo+(hi-lo)*i/100;i?g.lineTo(X(s),Y(pdf(s))):g.moveTo(X(s),Y(pdf(s)))}g.stroke();
+if(p.s0>lo&&p.s0<hi){g.setLineDash([4,4]);g.strokeStyle=css('--mute');g.lineWidth=1;g.beginPath();g.moveTo(X(p.s0),m.t);g.lineTo(X(p.s0),h-m.b);g.stroke();g.setLineDash([])}
+g.fillStyle=css('--mute');g.font='12px '+css('--sans');g.textAlign='center';
+for(var i=0;i<=5;i++){var v=lo+(hi-lo)*i/5;g.fillText(nice(v),X(v),h-8)}
+}
+function stats(){
+var p=S.p,f=S.fin,n=S.n,T=p.T,sg=p.sig*Math.sqrt(T),m1=(p.mu-0.5*p.sig*p.sig)*T;
+var mean=0,v=0;for(var i=0;i<n;i++)mean+=f[i];mean/=n;for(var i=0;i<n;i++)v+=Math.pow(f[i]-mean,2);var sd=Math.sqrt(v/(n-1)),se=sd/Math.sqrt(n);
+var pc=function(q){return f[Math.min(n-1,Math.floor(q*n))]};
+var below=0;for(var i=0;i<n;i++)if(f[i]<p.s0)below++;
+var tM=p.s0*Math.exp(p.mu*T),tMed=p.s0*Math.exp(m1),t5=p.s0*Math.exp(m1-1.6449*sg),t95=p.s0*Math.exp(m1+1.6449*sg),tP=Phi(-m1/sg);
+var rows=[['Mean final price',mean.toFixed(2),tM.toFixed(2)],['Median final price',pc(.5).toFixed(2),tMed.toFixed(2)],['5th percentile (bad case)',pc(.05).toFixed(2),t5.toFixed(2)],['95th percentile (good case)',pc(.95).toFixed(2),t95.toFixed(2)],['Chance of ending below start',(100*below/n).toFixed(1)+'%',(100*tP).toFixed(1)+'%']];
+$('tbl').innerHTML='<tr><th>Measure</th><th>Simulated</th><th>Theory</th></tr>'+rows.map(function(r){return'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>'}).join('');
+var e=100*(mean-tM)/tM;
+$('kpis').innerHTML=[['Expected final price',tM.toFixed(2),''],['Median final price',pc(.5).toFixed(2),''],['5th percentile (bad case)',pc(.05).toFixed(2),'neg'],['95th percentile (good case)',pc(.95).toFixed(2),''],['Chance of ending below start',(100*below/n).toFixed(1)+'%','neg'],['Mean error versus theory',(e>=0?'+':'')+e.toFixed(2)+'%','']].map(function(k){return'<div class="kpi '+k[2]+'"><small>'+k[0]+'</small><b>'+k[1]+'</b></div>'}).join('');
+$('errline').textContent='Mean error versus theory: '+(e>=0?'+':'')+e.toFixed(2)+'% (standard error ±'+(100*se/tM).toFixed(2)+'%). Add paths to shrink it.';
+}
+function run(){var p=P();labels(p);simulate(p);redraw();stats()}
+function redraw(){drawFan();drawHist()}
+var pend=0;function soon(){if(pend)return;pend=requestAnimationFrame(function(){pend=0;run()})}
+['mu','sig','T','n','s0','seed','anti'].forEach(function(i){$(i).addEventListener('input',soon)});
+$('go').addEventListener('click',function(){$('seed').value=Math.floor(Math.random()*1e6);run()});
+document.querySelectorAll('[data-p]').forEach(function(b){b.addEventListener('click',function(){var a=b.dataset.p.split(',');$('mu').value=a[0];$('sig').value=a[1];run()})});
+$('cal').addEventListener('click',function(){
+var px=$('hist-in').value.split(/[\s,;]+/).map(Number).filter(function(x){return x>0&&isFinite(x)});
+if(px.length<20){$('calmsg').textContent='Paste at least 20 daily prices to estimate μ and σ.';return}
+var r=[];for(var i=1;i<px.length;i++)r.push(Math.log(px[i]/px[i-1]));
+var mn=r.reduce(function(a,b){return a+b},0)/r.length,vr=r.reduce(function(a,b){return a+(b-mn)*(b-mn)},0)/(r.length-1);
+var sig=Math.sqrt(vr*252),mu=mn*252+0.5*sig*sig;
+$('mu').value=Math.max(-0.2,Math.min(0.4,mu));$('sig').value=Math.max(0.05,Math.min(1,sig));$('s0').value=px[px.length-1];
+$('calmsg').textContent='From '+r.length+' daily returns: μ ≈ '+(mu*100).toFixed(1)+'%, σ ≈ '+(sig*100).toFixed(1)+'%. Start price set to the last close.';run();
+});
+window.addEventListener('resize',redraw);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);
+run();
+})();
+</script>
+</body>
+</html>
